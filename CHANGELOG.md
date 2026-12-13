@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.0.4 — 2026-12-12
+
+**The same message is never spoken twice in a row.** A duplicate `speak`
+(the agent resent the message, a retry raced the reply, two sessions
+answered alike) played the audio twice: it ended and started over. The
+daemon — the single speaker — now keeps a duplicate guard:
+
+- **Hash + timestamp, in daemon memory.** Each message text is
+  whitespace-normalized and hashed (sha256); the daemon remembers when it
+  was last ACTUALLY PLAYED. The daemon serves every MCP instance and every
+  session, so the guard is global; a daemon restart clears it (nothing was
+  heard since — correct).
+- **The duplicate is answered `already_spoken` at once** — no synthesis, no
+  playback, no card, no short notice — with `spoken_seconds_ago` and a
+  `next_step` telling the caller to write the text response and never call
+  speak again for that message (confirmed=true only when the user asks to
+  hear it again). The check runs BEFORE the park branch: a duplicate cannot
+  even raise a card.
+- **Only real plays record.** Dry runs (`play:false`) and the short notice
+  (`notice_only`) neither record nor are blocked; a failed playback
+  (`played:false`) does not record either — the user heard nothing, the
+  retry plays. `confirmed=true` (card button, chat confirmation) bypasses
+  the check — user-initiated playback always plays — and records too.
+- **Window:** 600 s by default, `dedup_ttl_seconds` in the voice config
+  (`0` disables the guard); the table is capped at 512 entries with expired
+  and oldest-first pruning, and the text is whitespace-normalized before
+  hashing so a resend with different spacing is still recognized.
+- **Tests pin it** (`tests/test_duplicate_guard.py`, D1–D11 + park
+  interplay): duplicate blocked, window expiry, confirmed bypass and
+  record, dry-run and notice-only neutrality, no card for a busy duplicate,
+  whitespace normalization, tool-level passthrough, TTL 0 off-switch,
+  failed-playback retry, the size cap, and the shared fake-voice state now
+  resetting the guard per test (`_McpCase`, `test_queue_wiring`).
+
 ## 1.0.3 — 2026-10-15
 
 **Windows: no more spoken "© copyright" garbage.** On Windows a greeting

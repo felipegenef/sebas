@@ -69,12 +69,14 @@ class _McpCase(unittest.TestCase):
         self.engine = engine
         # Fake turn state: the tests drive the real probe against it.
         self._saved = (daemon._TURN, daemon._PLAN, daemon._INFLIGHT,
-                       daemon._VOICE_INFLIGHT, daemon._WAITING)
+                       daemon._VOICE_INFLIGHT, daemon._WAITING,
+                       daemon._RECENT)
         daemon._TURN = threading.Lock()
         daemon._PLAN = threading.Lock()
         daemon._INFLIGHT = {"n": 0}
         daemon._VOICE_INFLIGHT = {"n": 0}
         daemon._WAITING = {"n": 0}
+        daemon._RECENT = {}     # duplicate guard: fresh per test
         cfg = mock.patch.object(core, "load_config",
                                 return_value={"play": True, "voice": None,
                                               "speed": 1.0})
@@ -90,7 +92,8 @@ class _McpCase(unittest.TestCase):
 
     def tearDown(self):
         (self.daemon._TURN, self.daemon._PLAN, self.daemon._INFLIGHT,
-         self.daemon._VOICE_INFLIGHT, self.daemon._WAITING) = self._saved
+         self.daemon._VOICE_INFLIGHT, self.daemon._WAITING,
+         self.daemon._RECENT) = self._saved
 
     def fake_voice(self, entered: threading.Event | None = None,
                    release: threading.Event | None = None,
@@ -289,7 +292,7 @@ class NoOverlapTest(_McpCase):
                 replies: list = []
                 real = threading.Thread(
                     target=lambda: replies.append(self.daemon._serve_voice(
-                        self.speak_req("Real message", card=True,
+                        self.speak_req(f"Real message {label}", card=True,
                                        context="Agente X"))),
                     daemon=True)
                 real.start()
@@ -307,7 +310,8 @@ class NoOverlapTest(_McpCase):
                 self.assertNotIn("card", reply, label)          # NO card
                 self.assertFalse(reply["notification_only"], label)
                 first = "Dry run" if label == "play-false" else "Engine warmup."
-                self.assertEqual(rec["generated"], [first, "Real message"], label)
+                self.assertEqual(rec["generated"],
+                                 [first, f"Real message {label}"], label)
                 self.assertEqual(len(rec["played"]), 1, label)  # dry never plays
                 self.assertEqual(rec["overlaps"], 0, label)
                 self.assertEqual(self.daemon._INFLIGHT["n"], 0, label)

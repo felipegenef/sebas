@@ -63,7 +63,12 @@ INSTRUCTIONS = (
     "speaker; (7) the voice is set with set_voice; list_voices shows the "
     "options for the configured language; (8) long text? speak "
     "a summary of up to 3 sentences and write the rest. Start with "
-    "voice_status to see the engine state."
+    "voice_status to see the engine state. (9) if speak returns "
+    "'already_spoken', the SAME message text was spoken a moment ago "
+    "and the duplicate was blocked — no audio again: never call speak "
+    "again for that message, just write the text response as usual; "
+    "call it again with confirmed=true only when the user asks to "
+    "hear the message again."
 )
 
 
@@ -90,7 +95,7 @@ def handle(req: dict):
         return _result(rid, {
             "protocolVersion": PROTOCOL,
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": NAME, "version": "1.1.0"},
+            "serverInfo": {"name": NAME, "version": "1.1.1"},
             "instructions": INSTRUCTIONS,
         })
 

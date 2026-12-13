@@ -52,6 +52,9 @@ class _McpCase(unittest.TestCase):
         from voice import daemon
         self.tools = tools
         self.daemon = daemon
+        # Duplicate guard state: fresh per test (test_duplicate_guard.py) —
+        # no message spoken by an earlier test may block this one.
+        daemon._RECENT = {}
         # These tests pin the queue wiring GIVEN a complete runtime. The
         # first-run 'installing' guard reads the machine's real data dir
         # otherwise (see test_installing_state.py for the guard itself), so it

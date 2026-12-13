@@ -54,6 +54,13 @@ one message per turn (generation and playback under the same turn).
 - **User-initiated playback** (the card's Listen button or `confirmed:true`)
   always plays in turn behind whatever is playing — never parked, never
   re-carded; the button click IS the confirmation.
+- **Duplicate guard:** the same message text, sent again within the window
+  (config key `dedup_ttl_seconds`, default 600 s), is answered
+  `already_spoken` and plays NOTHING — no synthesis, no playback, no card,
+  no short notice. Only REAL plays of the full text record (dry runs and the
+  short notice never do); `confirmed:true` bypasses the guard and always
+  plays. The state lives in the daemon's memory — shared by every session,
+  cleared when the daemon restarts; `dedup_ttl_seconds: 0` disables it.
 - **Card unavailable:** the old flow stays — a short spoken notice plus the
   chat confirmation (`awaiting_confirmation`), and the full message plays
   only after the user confirms.

@@ -250,6 +250,12 @@ Five rules, in force everywhere:
    overlapping.
 5. **No card available?** The old flow takes over: a short spoken notice and a
    chat confirmation.
+6. **The same message is never spoken twice in a row.** The daemon hashes the
+   text and remembers when it was last actually played: a duplicate inside
+   the window (10 minutes, `dedup_ttl_seconds` in the voice config) is
+   answered `already_spoken` and plays nothing — no card, no notice. Only
+   real plays record; user-initiated playback (`confirmed=true`) bypasses
+   the guard.
 
 Card semantics: one card per parked message, the full text and exactly one
 button; the click plays the message in turn through the daemon and closes the

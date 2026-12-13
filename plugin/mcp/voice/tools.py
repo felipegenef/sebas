@@ -52,6 +52,12 @@ def speak(text: str, play: bool | None = None, context: str | None = None,
     speaks ONLY a short notification (never the full text) and returns
     awaiting_confirmation — ask the user, and if they confirm, call again with
     confirmed=true to play the full message in turn.
+
+    Duplicate guard: the same message text spoken a moment ago (inside the
+    duplicate-guard window, default 10 min) is answered already_spoken —
+    nothing was played again. Write the text response and never call speak
+    again for that message; confirmed=true only when the user asks to hear
+    it again.
     """
     installing = core.installing_payload()
     if installing is not None:

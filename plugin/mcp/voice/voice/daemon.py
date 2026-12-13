@@ -48,6 +48,7 @@ after the last request is future work.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
@@ -75,6 +76,70 @@ _PLAN = threading.Lock()
 _INFLIGHT = {"n": 0}       # requests claimed from arrival to end of turn
 _VOICE_INFLIGHT = {"n": 0} # claimed requests that will be SPOKEN (voice calls)
 _WAITING = {"n": 0}        # claimed requests waiting for the turn (status only)
+
+# ------------------------------------------------- duplicate guard (dedup)
+# The same message spoken twice — the agent resent it, a retry raced the
+# reply, two sessions answered alike — played the audio twice: it ended and
+# started over. The guard hashes the message text and remembers when it was
+# last ACTUALLY PLAYED. The daemon is the single speaker, so this state is
+# shared by every MCP instance and every session; it is daemon-memory only
+# (a daemon restart clears it — correct: nothing was heard since).
+#
+#   * The CHECK runs for unconfirmed plays only, BEFORE the park branch: a
+#     duplicate is answered `already_spoken` at once — no synthesis, no
+#     playback, no card, no short notice.
+#   * The RECORD happens after a REAL play of the full text (played=True),
+#     never for dry runs, never for notice_only (the full text was not
+#     heard), and also for confirmed=true plays (the user DID hear it).
+#   * confirmed=true (card button, chat confirmation) BYPASSES the check:
+#     user-initiated playback always plays.
+#   * The window is `dedup_ttl_seconds` in the voice config (default
+#     DEDUP_DEFAULT_TTL); 0 disables the guard.
+DEDUP_DEFAULT_TTL = 600.0     # seconds: the same text inside 10 min is a duplicate
+DEDUP_MAX_ENTRIES = 512       # size cap: the guard never grows without bound
+
+_RECENT: dict[str, float] = {}        # text hash -> last real play time
+_RECENT_LOCK = threading.Lock()
+
+
+def _text_key(text: str) -> str:
+    """Hash of the message text, whitespace-normalized: the duplicate often
+    arrives with different spacing or newlines but is the same words."""
+    return hashlib.sha256(" ".join(text.split()).encode("utf-8")).hexdigest()
+
+
+def _dedup_ttl(cfg: dict | None) -> float:
+    """The guard window in seconds; a malformed or negative value falls back
+    to the default, and 0 disables the guard."""
+    try:
+        return max(0.0, float((cfg or {}).get("dedup_ttl_seconds",
+                                              DEDUP_DEFAULT_TTL)))
+    except (TypeError, ValueError):
+        return DEDUP_DEFAULT_TTL
+
+
+def _recently_spoken(key: str, ttl: float) -> float | None:
+    """Seconds since this text was last played, None when the guard is off,
+    the text is unknown or the window has passed. Prunes expired entries and
+    holds the size cap while here."""
+    if ttl <= 0:
+        return None
+    now = time.time()
+    with _RECENT_LOCK:
+        spoken_at = _RECENT.get(key)
+        if spoken_at is not None and now - spoken_at < ttl:
+            return now - spoken_at
+        for k in [k for k, t in _RECENT.items() if now - t >= ttl]:
+            _RECENT.pop(k, None)
+        while len(_RECENT) >= DEDUP_MAX_ENTRIES:
+            _RECENT.pop(min(_RECENT, key=_RECENT.get))
+        return None
+
+
+def _record_spoken(key: str) -> None:
+    """Marks this text as heard right now (a real play just finished)."""
+    with _RECENT_LOCK:
+        _RECENT[key] = time.time()
 
 
 def _log(msg: str) -> None:
@@ -321,6 +386,35 @@ def _handle(op: str, args: dict, busy: bool = False) -> dict:
         notice_only = bool(args.get("notice_only"))
         want_play = bool(args.get("play", True)) and op == "speak"
         awaiting = False
+        # Duplicate guard: the check runs for unconfirmed plays only and
+        # BEFORE the park branch — a duplicate is answered already_spoken at
+        # once (no synthesis, no playback, no card, no short notice). The
+        # key is computed for every real play of the full text (confirmed
+        # included): the record after playback marks it as heard.
+        dedup_key = None
+        if op == "speak" and want_play and not notice_only:
+            dedup_key = _text_key(text)
+            if not confirmed:
+                ttl = _dedup_ttl(cfg)
+                age = _recently_spoken(dedup_key, ttl)
+                if age is not None:
+                    return {
+                        "status": "already_spoken",
+                        "played": False,
+                        "notification_only": False,
+                        "spoken_seconds_ago": round(age, 1),
+                        "dedup_ttl_seconds": round(ttl),
+                        "queue_waiting": _WAITING["n"],
+                        "next_step": (
+                            "The SAME message text was already spoken "
+                            f"{round(age, 1)} seconds ago (duplicate guard, "
+                            f"window {round(ttl)} s): nothing was played "
+                            "again. Do NOT call speak again for this "
+                            "message — write the text response as usual. "
+                            "Only when the user asks to hear it again, "
+                            "call speak with confirmed=true (it bypasses "
+                            "the guard)."),
+                    }
         if op == "speak" and busy and _parks_when_busy(args):
             # PARKED (busy at arrival): nothing is synthesized and nothing is
             # queued for auto-play. The reply carries the full text so the
@@ -373,6 +467,8 @@ def _handle(op: str, args: dict, busy: bool = False) -> dict:
                     "Try again; if it persists, re-run the "
                     "plugin setup and retry.")
         played = core.play_file(path) if want_play else False
+        if dedup_key is not None and played:
+            _record_spoken(dedup_key)   # only a real play marks the text heard
         gen_seconds = time.perf_counter() - t0
         reply = {
             "status": "awaiting_confirmation" if awaiting else "ok",
