@@ -1,6 +1,9 @@
 # Changelog
 
-## 1.0.4 — 2026-12-12
+## 1.0.5 — 2026-12-12
+
+(Renumerada de 1.0.4: um registro de staging preso no npm bloqueou a 1.0.4;
+o conteúdo é o mesmo tarball.)
 
 **The same message is never spoken twice in a row.** A duplicate `speak`
 (the agent resent the message, a retry raced the reply, two sessions
